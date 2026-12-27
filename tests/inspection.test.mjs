@@ -125,7 +125,7 @@ test('email-language-server stdio server executes Save Attachment and Generate D
 
     const extendedContent = [
       'Content-Type: application/pdf',
-      "Content-Disposition: attachment; filename*=UTF-8''report%202026.pdf",
+      "Content-Disposition: attachment; filename*=UTF-8''reports%2Freport%202026.pdf",
       'Content-Transfer-Encoding: base64',
       '',
       'JVBERi0xLjQK',
@@ -138,6 +138,7 @@ test('email-language-server stdio server executes Save Attachment and Generate D
     });
     assert.equal(extendedSave.ok, true);
     assert.equal(extendedSave.filename, 'report 2026.pdf');
+    assert.equal(extendedSave.savedPath, join(tempDir, 'report 2026.pdf'));
     assert.equal(readFileSync(extendedSave.savedPath, 'utf8'), '%PDF-1.4\n');
 
     // 2. Generate Delivery Report

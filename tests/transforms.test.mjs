@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { buildCodeActions, extractAttachmentFromDocument } from '../dist/lib.mjs';
+import { buildCodeActions, extractAttachmentFromDocument, parseEmailDocument } from '../dist/lib.mjs';
 import { LspTestClient } from './lspTestClient.mjs';
 
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -30,6 +30,55 @@ test('attachment extraction decodes RFC 2231 filenames using their declared char
     assert.equal(extracted?.filename, filename, header);
     assert.equal(extracted?.bytes.toString(), '%PDF-1.4\n');
   }
+});
+
+test('attachment filename selection prefers extended names and disposition headers', () => {
+  const cases = [
+    [
+      'Content-Disposition: attachment; filename="cafe.pdf"; filename*=UTF-8\'\'caf%C3%A9.pdf',
+      'café.pdf',
+    ],
+    [
+      'Content-Type: application/pdf; name="first.pdf"\n'
+        + 'Content-Disposition: inline; filename*=UTF-8\'\'preferred.pdf',
+      'preferred.pdf',
+    ],
+    [
+      'Content-Type: application/pdf; name*=UTF-8\'\'type.pdf\n'
+        + 'Content-Disposition: attachment; filename="disposition.pdf"',
+      'disposition.pdf',
+    ],
+    [
+      'Content-Type: application/pdf; name="fallback.pdf"; name*=UTF-8\'\'preferred.pdf',
+      'preferred.pdf',
+    ],
+    [
+      'Content-Disposition: inline; filename*=UTF-8\'\'; filename="fallback; 2026.pdf"',
+      'fallback; 2026.pdf',
+    ],
+    [
+      'Content-Type: application/pdf; name="from-type.pdf"\n'
+        + 'Content-Disposition: inline; filename*=UTF-8\'\'',
+      'from-type.pdf',
+    ],
+  ];
+
+  for (const [headers, filename] of cases) {
+    const lines = [...headers.split('\n'), 'Content-Transfer-Encoding: base64', '', 'JVBERi0xLjQK'];
+    assert.equal(extractAttachmentFromDocument(lines.join('\n'), lines.length - 1)?.filename, filename, headers);
+  }
+});
+
+test('an empty extended name does not make an inline part an attachment', () => {
+  const doc = [
+    "Content-Disposition: inline; filename*=UTF-8''",
+    'Content-Transfer-Encoding: base64',
+    '',
+    'JVBERi0xLjQK',
+  ].join('\n');
+  const [message] = parseEmailDocument(doc).messages;
+  assert.equal(message.filename, null);
+  assert.equal(message.isAttachment, false);
 });
 
 test('buildCodeActions expands contiguous Base64 text blocks and skips binary payloads', () => {
